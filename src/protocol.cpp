@@ -63,14 +63,31 @@ void start_loading(id self, SEL cmd) {
     if (!request) return;
     id url = msgSend_id(request, sel_registerName("URL"));
     if (!url) return;
-    id ns_backend = ((id (*)(id, SEL, const char*))objc_msgSend)((id)objc_getClass("NSString"), sel_registerName("stringWithUTF8String:"), BACKEND_URL);
-    id components = msgSend_id_id((id)objc_getClass("NSURLComponents"), sel_registerName("componentsWithString:"), ns_backend);
-    if (!components) return;
+
     id path = msgSend_id(url, sel_registerName("path"));
     id query = msgSend_id(url, sel_registerName("query"));
+    const char* (*msgSend_cstr)(id, SEL) = (const char* (*)(id, SEL))objc_msgSend;
+    const char* path_cstr = path ? msgSend_cstr(path, sel_registerName("UTF8String")) : nullptr;
 
-    msgSend_void_id(components, sel_registerName("setPath:"), path);
-    msgSend_void_id(components, sel_registerName("setQuery:"), query);
+    bool is_login =
+        path_cstr &&
+        (strstr(path_cstr, "/id/login") != nullptr ||
+         strstr(path_cstr, "/id/authorize") != nullptr ||
+         strstr(path_cstr, "/id/embedded/login") != nullptr ||
+         strstr(path_cstr, "/id/register") != nullptr ||
+         strstr(path_cstr, "/id/overlay/quick/minor/verify") != nullptr);
+
+    const char* target_url = is_login ? LOGIN_URL : BACKEND_URL;
+    id ns_target = ((id (*)(id, SEL, const char*))objc_msgSend)((id)objc_getClass("NSString"), sel_registerName("stringWithUTF8String:"), target_url);
+    id components = msgSend_id_id((id)objc_getClass("NSURLComponents"), sel_registerName("componentsWithString:"), ns_target);
+    if (!components) return;
+
+    if (is_login) {
+        msgSend_void_id(components, sel_registerName("setQuery:"), query);
+    } else {
+        msgSend_void_id(components, sel_registerName("setPath:"), path);
+        msgSend_void_id(components, sel_registerName("setQuery:"), query);
+    }
 
     id new_url = msgSend_id(components, sel_registerName("URL"));
     if (!new_url) return;
