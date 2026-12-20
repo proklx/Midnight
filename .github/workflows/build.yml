@@ -1,10 +1,8 @@
 name: Build Midnight
 
 on:
+  workflow_dispatch:
   push:
-    branches: [iOS]
-  pull_request:
-    branches: [iOS]
 
 jobs:
   build-midnight:
@@ -27,13 +25,27 @@ jobs:
             -I includes \
             main.cpp src/protocol.cpp \
             -o build/libmidnight.dylib \
-            -framework Foundation
+            -framework Foundation \
+            -framework CoreFoundation
 
       - name: List output
-        run: ls -lh build/
+        run: |
+          ls -lh build/
+          file build/libmidnight.dylib
+
+      - name: Package dylib
+        run: |
+          cd build
+          zip -r libmidnight-dylib.zip libmidnight.dylib
+
+      - name: Verify arm64 Mach-O
+        run: |
+          file build/libmidnight.dylib | grep -q "arm64"
 
       - name: Upload dylib artifact
         uses: actions/upload-artifact@v4
         with:
           name: Midnight-dylib
-          path: build/libmidnight.dylib
+          path: |
+            build/libmidnight.dylib
+            build/libmidnight-dylib.zip
