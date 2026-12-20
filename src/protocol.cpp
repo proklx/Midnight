@@ -105,10 +105,73 @@ void start_loading(id self, SEL cmd) {
     id path = ((id (*)(id, SEL))objc_msgSend)(url, sel_registerName("path"));
     id query = ((id (*)(id, SEL))objc_msgSend)(url, sel_registerName("query"));
 
+    id absoluteUrl = ((id (*)(id, SEL))objc_msgSend)(url, sel_registerName("absoluteString"));
+    const char* absoluteString = ((const char* (*)(id, SEL))objc_msgSend)(
+        absoluteUrl,
+        sel_registerName("UTF8String")
+    );
+
+    bool exchangeRequest =
+        absoluteString &&
+        strstr(absoluteString, "accounts.epicgames.com") != nullptr &&
+        strstr(absoluteString, "exchange") != nullptr;
+
+    if (exchangeRequest) {
+        id exchangeUrl = ((id (*)(id, SEL, const char*))objc_msgSend)(
+            (id)objc_getClass("NSString"),
+            sel_registerName("stringWithUTF8String:"),
+            "http://100.104.49.110:3551/android/app/session"
+        );
+        id exchangeComponents = ((id (*)(id, SEL, id))objc_msgSend)(
+            (id)objc_getClass("NSURLComponents"),
+            sel_registerName("componentsWithString:"),
+            exchangeUrl
+        );
+        if (exchangeComponents) {
+            if (query) {
+                ((void (*)(id, SEL, id))objc_msgSend)(
+                    exchangeComponents,
+                    sel_registerName("setQuery:"),
+                    query
+                );
+            }
+            id exchangeNewUrl = ((id (*)(id, SEL))objc_msgSend)(
+                exchangeComponents,
+                sel_registerName("URL")
+            );
+            if (exchangeNewUrl) {
+                ((void (*)(id, SEL, id))objc_msgSend)(
+                    request,
+                    sel_registerName("setURL:"),
+                    exchangeNewUrl
+                );
+                redirect_request(self, request);
+                return;
+            }
+        }
+    }
+
+    bool loginRequest = false;
+    bool partyHubRequest = false;
+
+    if (absoluteString) {
+        loginRequest =
+            strstr(absoluteString, "/id/login") != nullptr ||
+            strstr(absoluteString, "/id/authorize") != nullptr ||
+            strstr(absoluteString, "/id/embedded/login") != nullptr ||
+            strstr(absoluteString, "/id/register") != nullptr ||
+            strstr(absoluteString, "/id/overlay/quick/minor/verify") != nullptr;
+
+        partyHubRequest =
+            strstr(absoluteString, "/partyhub") != nullptr ||
+            strstr(absoluteString, "/kairos/home") != nullptr ||
+            strstr(absoluteString, "/app/partyhub") != nullptr;
+    }
+
     id backend = ((id (*)(id, SEL, const char*))objc_msgSend)(
         (id)objc_getClass("NSString"),
         sel_registerName("stringWithUTF8String:"),
-        BACKEND_URL
+        loginRequest ? LOGIN_URL : (partyHubRequest ? PARTYHUB_URL : BACKEND_URL)
     );
     id components = ((id (*)(id, SEL, id))objc_msgSend)(
         (id)objc_getClass("NSURLComponents"),
@@ -120,7 +183,7 @@ void start_loading(id self, SEL cmd) {
         return;
     }
 
-    if (path) {
+    if (path && !loginRequest) {
         ((void (*)(id, SEL, id))objc_msgSend)(
             components,
             sel_registerName("setPath:"),
