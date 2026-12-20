@@ -1,28 +1,51 @@
 #include "protocol.h"
 #include <cstring>
-#include <string>
 
-// very ud protocol
-BOOL can_init_with_request(Class self, SEL cmd, id req) {
-    if (!req)
-        return NO;
+static BOOL is_epic_host(id host) {
+    if (!host) return NO;
 
-    id (*msgSend_id)(id, SEL) = (id (*)(id, SEL))objc_msgSend;
-    id url = msgSend_id(req, sel_registerName("URL"));
-    if (!url)
-        return NO;
-
-    id abs_url = msgSend_id(url, sel_registerName("absoluteString"));
-    if (!abs_url)
-        return NO;
-
-    const char* (*msgSend_cstr)(id, SEL) = (const char* (*)(id, SEL))objc_msgSend;
-    const char* cstr = msgSend_cstr(abs_url, sel_registerName("UTF8String"));
-    if (!cstr)
-        return NO;
+    id absHost = ((id (*)(id, SEL))objc_msgSend)(host, sel_registerName("absoluteString"));
+    const char* hostString = ((const char* (*)(id, SEL))objc_msgSend)(
+        absHost,
+        sel_registerName("UTF8String")
+    );
+    if (!hostString) return NO;
 
     for (const char* domain : EPIC_DOMAINS) {
-        if (strstr(cstr, domain) != nullptr) {
+        if (strstr(hostString, domain) != nullptr) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
+BOOL can_init_with_request(Class self, SEL cmd, id req) {
+    if (!req) return NO;
+
+    id url = ((id (*)(id, SEL))objc_msgSend)(req, sel_registerName("URL"));
+    if (!url) return NO;
+
+    id host = ((id (*)(id, SEL))objc_msgSend)(url, sel_registerName("host"));
+    if (!host) return NO;
+
+    const char* hostString = ((const char* (*)(id, SEL))objc_msgSend)(
+        host,
+        sel_registerName("UTF8String")
+    );
+    if (!hostString) return NO;
+
+    for (const char* domain : EPIC_DOMAINS) {
+        size_t domainLength = strlen(domain);
+        size_t hostLength = strlen(hostString);
+
+        if (hostLength == domainLength &&
+            strncmp(hostString, domain, domainLength) == 0) {
+            return YES;
+        }
+
+        if (hostLength > domainLength &&
+            hostString[hostLength - domainLength - 1] == '.' &&
+            strncmp(hostString + hostLength - domainLength, domain, domainLength) == 0) {
             return YES;
         }
     }
@@ -31,16 +54,13 @@ BOOL can_init_with_request(Class self, SEL cmd, id req) {
 }
 
 BOOL can_init_with_task(Class self, SEL cmd, id task) {
-    if (!task)
-        return NO;
+    if (!task) return NO;
 
-    id (*msgSend_id)(id, SEL) = (id (*)(id, SEL))objc_msgSend;
-    id req = msgSend_id(task, sel_registerName("currentRequest"));
+    id req = ((id (*)(id, SEL))objc_msgSend)(task, sel_registerName("currentRequest"));
     if (!req) {
-        req = msgSend_id(task, sel_registerName("originalRequest"));
-        if (!req)
-            return NO;
+        req = ((id (*)(id, SEL))objc_msgSend)(task, sel_registerName("originalRequest"));
     }
+    if (!req) return NO;
 
     return can_init_with_request(self, sel_registerName("canInitWithRequest:"), req);
 }
@@ -49,7 +69,7 @@ id canonical_request_for_request(Class self, SEL cmd, id request) {
     return request;
 }
 
-static void redirect_request(id self, id original_url, id request) {
+static void redirect_request(id self, id request) {
     id client = ((id (*)(id, SEL))objc_msgSend)(self, sel_registerName("client"));
     if (!client) {
         ((void (*)(id, SEL))objc_msgSend)(request, sel_registerName("release"));
@@ -63,50 +83,73 @@ static void redirect_request(id self, id original_url, id request) {
         request,
         nullptr
     );
+
     ((void (*)(id, SEL))objc_msgSend)(request, sel_registerName("release"));
 }
 
 void start_loading(id self, SEL cmd) {
-    if (!self)
-        return;
+    if (!self) return;
 
-    id (*msgSend_id)(id, SEL) = (id (*)(id, SEL))objc_msgSend;
-    id (*msgSend_id_id)(id, SEL, id) = (id (*)(id, SEL, id))objc_msgSend;
-    void (*msgSend_void_id)(id, SEL, id) = (void (*)(id, SEL, id))objc_msgSend;
-    void (*msgSend_void_id_id)(id, SEL, id, id) = (void (*)(id, SEL, id, id))objc_msgSend;
+    id originalRequest = ((id (*)(id, SEL))objc_msgSend)(self, sel_registerName("request"));
+    if (!originalRequest) return;
 
-    id og_req = msgSend_id(self, sel_registerName("request"));
-    if (!og_req) return;
-    id request = msgSend_id(og_req, sel_registerName("mutableCopy"));
+    id request = ((id (*)(id, SEL))objc_msgSend)(originalRequest, sel_registerName("mutableCopy"));
     if (!request) return;
-    id url = msgSend_id(request, sel_registerName("URL"));
-    if (!url) return;
 
-    id path = msgSend_id(url, sel_registerName("path"));
-    id query = msgSend_id(url, sel_registerName("query"));
-    const char* (*msgSend_cstr)(id, SEL) = (const char* (*)(id, SEL))objc_msgSend;
-    const char* path_cstr = path ? msgSend_cstr(path, sel_registerName("UTF8String")) : nullptr;
+    id url = ((id (*)(id, SEL))objc_msgSend)(request, sel_registerName("URL"));
+    if (!url) {
+        ((void (*)(id, SEL))objc_msgSend)(request, sel_registerName("release"));
+        return;
+    }
 
-    const char* absolute_cstr = msgSend_cstr(url, sel_registerName("absoluteString"));
-    bool is_partyhub =
-        absolute_cstr &&
-        (strstr(absolute_cstr, "/partyhub") != nullptr ||
-         strstr(absolute_cstr, "/kairos/home") != nullptr ||
-         strstr(absolute_cstr, "/app/partyhub") != nullptr);
+    id path = ((id (*)(id, SEL))objc_msgSend)(url, sel_registerName("path"));
+    id query = ((id (*)(id, SEL))objc_msgSend)(url, sel_registerName("query"));
 
-    if (is_partyhub) {
-        std::string target_url = absolute_cstr && strstr(absolute_cstr, "100.104.49.110")
-            ? std::string(absolute_cstr)
-            : std::string(BACKEND_URL) + "/partyhub";
-        id ns_target = ((id (*)(id, SEL, const char*))objc_msgSend)(
-            (id)objc_getClass("NSString"),
-            sel_registerName("stringWithUTF8String:"),
-            target_url.c_str()
+    id backend = ((id (*)(id, SEL, const char*))objc_msgSend)(
+        (id)objc_getClass("NSString"),
+        sel_registerName("stringWithUTF8String:"),
+        BACKEND_URL
+    );
+    id components = ((id (*)(id, SEL, id))objc_msgSend)(
+        (id)objc_getClass("NSURLComponents"),
+        sel_registerName("componentsWithString:"),
+        backend
+    );
+    if (!components) {
+        ((void (*)(id, SEL))objc_msgSend)(request, sel_registerName("release"));
+        return;
+    }
+
+    if (path) {
+        ((void (*)(id, SEL, id))objc_msgSend)(
+            components,
+            sel_registerName("setPath:"),
+            path
         );
-        id party_components = msgSend_id_id((id)objc_getClass("NSURLComponents"), sel_registerName("componentsWithString:"), ns_target);
-        if (!party_components) return;
-        id party_url = msgSend_id(party_components, sel_registerName("URL"));
-        if (!party_url) return;
-        msgSend_void_id(request, sel_registerName("setURL:"), party_url);
+    }
+    if (query) {
+        ((void (*)(id, SEL, id))objc_msgSend)(
+            components,
+            sel_registerName("setQuery:"),
+            query
+        );
+    }
 
- 
+    id newUrl = ((id (*)(id, SEL))objc_msgSend)(components, sel_registerName("URL"));
+    if (!newUrl) {
+        ((void (*)(id, SEL))objc_msgSend)(request, sel_registerName("release"));
+        return;
+    }
+
+    ((void (*)(id, SEL, id))objc_msgSend)(
+        request,
+        sel_registerName("setURL:"),
+        newUrl
+    );
+
+    redirect_request(self, request);
+}
+
+void stop_loading(id self, SEL cmd) {
+    // Nothing to clean up.
+}
