@@ -2,6 +2,7 @@
 
 constexpr const char *BACKEND_URL = "http://100.104.49.110:3551";
 constexpr const char *LOGIN_URL = "http://100.104.49.110:3551/login";
+constexpr const char *PARTYHUB_URL = "http://100.104.49.110:3551/partyhub";
 static const char* EPIC_DOMAINS[] = {
     "epicgames.com",
     "epicgames.net",
