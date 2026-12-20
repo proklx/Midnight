@@ -11,6 +11,7 @@ void register_midnight_protocol() {
     // create class
     Class nsurlProtocol = (Class)objc_getClass("NSURLProtocol");
     if (!nsurlProtocol) return;
+    if ((Class)objc_getClass("MidnightProtocol") != nil) return;
     Class midnightProtocol = objc_allocateClassPair(nsurlProtocol, "MidnightProtocol", 0);
     if (!midnightProtocol) return;
 
