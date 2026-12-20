@@ -1,5 +1,6 @@
 #include "protocol.h"
 #include <cstring>
+#include <string>
 
 // very ud protocol
 BOOL can_init_with_request(Class self, SEL cmd, id req) {
@@ -50,7 +51,10 @@ id canonical_request_for_request(Class self, SEL cmd, id request) {
 
 static void redirect_request(id self, id original_url, id request) {
     id client = ((id (*)(id, SEL))objc_msgSend)(self, sel_registerName("client"));
-    if (!client) return;
+    if (!client) {
+        ((void (*)(id, SEL))objc_msgSend)(request, sel_registerName("release"));
+        return;
+    }
 
     id http_response = nullptr;
     if (original_url) {
@@ -118,10 +122,14 @@ void start_loading(id self, SEL cmd) {
          strstr(absolute_cstr, "/app/partyhub") != nullptr);
 
     if (is_partyhub) {
-        const char* target_url = strstr(absolute_cstr, "100.104.49.110")
-            ? absolute_cstr
-            : PARTYHUB_URL;
-        id ns_target = ((id (*)(id, SEL, const char*))objc_msgSend)((id)objc_getClass("NSString"), sel_registerName("stringWithUTF8String:"), target_url);
+        std::string target_url = absolute_cstr && strstr(absolute_cstr, "100.104.49.110")
+            ? std::string(absolute_cstr)
+            : std::string(BACKEND_URL) + "/partyhub";
+        id ns_target = ((id (*)(id, SEL, const char*))objc_msgSend)(
+            (id)objc_getClass("NSString"),
+            sel_registerName("stringWithUTF8String:"),
+            target_url.c_str()
+        );
         id party_components = msgSend_id_id((id)objc_getClass("NSURLComponents"), sel_registerName("componentsWithString:"), ns_target);
         if (!party_components) return;
         id party_url = msgSend_id(party_components, sel_registerName("URL"));
